@@ -147,3 +147,28 @@ def describe_precheck(report):
     if len(lines) == 1:
         lines.append(("ok", "Không phát hiện vấn đề nào trong dữ liệu Excel."))
     return lines
+
+
+def read_file_info(file_path, sheet_name, column, first_row):
+    """Thông tin hiển thị khi chọn file: tiêu đề C2, tên sheet, tóm tắt các dòng sẽ xử lý.
+
+    Sheet đã nhập không có trong file thì dùng sheet đang active để vẫn hiện được thông tin.
+    Chỉ trả dữ liệu thuần (không trả đối tượng openpyxl) để gọi được từ luồng nền.
+    """
+    try:
+        sheet = open_sheet(file_path, sheet_name)
+    except Exception:
+        sheet = open_sheet(file_path, "")
+    c2_value = sheet["C2"].value
+    return {
+        "title": str(c2_value).strip() if c2_value else "",
+        "sheet_title": sheet.title,
+        "summary": summarize_data_column(sheet, column, first_row),
+    }
+
+
+def load_run_data(file_path, sheet_name, code_column, quantity_column, start_row):
+    """Đọc dữ liệu để chạy: (items, tiêu đề C2). Ném ValueError nếu không có sheet đã nhập."""
+    sheet = open_sheet(file_path, sheet_name)
+    items = collect_excel_data(sheet, code_column, quantity_column, start_row)
+    return items, str(sheet["C2"].value or "").strip()

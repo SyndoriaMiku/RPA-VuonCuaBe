@@ -52,6 +52,7 @@ class App:
         self._branches = []
         self._current_title = ""
         self._link_seq = 0
+        self._link_tags = []
         # Trạng thái chuyển động (chấm trạng thái, nút, tiến độ, nhật ký)
         self._anim_jobs = set()
         self._dot_color = status_monitor.CONNECTION_COLORS["disconnected"]
@@ -61,9 +62,7 @@ class App:
         self._shimmer_on = True
         self._last_log_time = 0.0
         self._scroll_pending = False
-        self.session = session.DriverSession(
-            lambda: kiotviet.connect_driver(self.config["debug_port"], focus=False),
-            prepare=kiotviet.select_kiotviet_tab)
+        self.session = session.DriverSession(self._connect_driver, prepare=kiotviet.select_kiotviet_tab)
 
         # Giao diện tối: khoá thang đo để giữ đúng bố cục pixel hiện có.
         # Tắt tự-scaling DPI của CTk, nếu không nó tự đổi kích thước cửa sổ sau khi khởi động.
@@ -97,6 +96,17 @@ class App:
         remembered_file = self.config["file_path"]
         if remembered_file and os.path.isfile(remembered_file):
             self.root.after(300, lambda: self.load_file(remembered_file))
+
+    def _connect_driver(self):
+        """Kết nối Chrome Debug cho phiên dùng chung.
+
+        Kiểm tra cổng trước: Selenium mất khoảng 1 phút mới báo lỗi khi không có Chrome nghe
+        ở cổng debug, làm các nút bị khóa suốt thời gian đó.
+        """
+        port = self.config["debug_port"]
+        if not session.debug_port_available(port):
+            raise ConnectionError(f"Chrome Debug chưa mở ở cổng {port}.")
+        return kiotviet.connect_driver(port, focus=False)
 
     # ------------------------------------------------------------------
     # Giao diện
@@ -216,7 +226,8 @@ class App:
         ui_theme.tween(self._schedule, 160,
                        on_frame=lambda t: self.txt_log.tag_config(
                            tag, foreground=ui_theme.blend(C["surface"], target, t)),
-                       on_done=lambda: self.txt_log.tag_config(tag, foreground=target))
+                       # Xong thì bỏ thẻ: dòng trở về thẻ mức (cùng màu), thẻ không tích lũy mãi
+                       on_done=lambda: self.txt_log.tag_delete(tag))
 
     def _smooth_scroll(self):
         """Cuộn êm tới dòng mới; gộp nhiều dòng liền nhau thành một lần cuộn."""
@@ -306,10 +317,11 @@ class App:
         self.lbl_chrome = ctk.CTkLabel(card1, text="", text_color=C["muted"], font=(FONT, 9),
                                        fg_color="transparent", anchor="w")
         self.lbl_chrome.grid(row=1, column=0, columnspan=3, sticky="w")
-        ctk.CTkButton(card1, text="Mở Chrome Debug", command=self.open_chrome_debug,
-                      fg_color=C["surface_alt"], hover_color=C["hover"], text_color=C["text"],
-                      corner_radius=8, border_width=1, border_color=C["border"]).grid(
-            row=1, column=3, sticky="e", padx=(10, 0))
+        self.btn_open_chrome = ctk.CTkButton(
+            card1, text="Mở Chrome Debug", command=self.open_chrome_debug,
+            fg_color=C["surface_alt"], hover_color=C["hover"], text_color=C["text"],
+            corner_radius=8, border_width=1, border_color=C["border"])
+        self.btn_open_chrome.grid(row=1, column=3, sticky="e", padx=(10, 0))
         ctk.CTkLabel(
             card1, text="Sau khi Chrome mở, đăng nhập KiotViet và vào màn hình kiểm kho có ô tìm kiếm sản phẩm.",
             text_color=C["muted"], font=(FONT, 9), fg_color="transparent", justify="left",
@@ -320,19 +332,21 @@ class App:
         ctk.CTkLabel(card2, text="File Excel", text_color=C["text"], fg_color="transparent").grid(
             row=1, column=0, sticky="w", pady=4)
         self.var_file = tk.StringVar(value=self.config["file_path"])
-        ctk.CTkEntry(card2, textvariable=self.var_file, fg_color=C["surface_alt"],
-                     border_color=C["border"], text_color=C["text"], corner_radius=8).grid(
-            row=1, column=1, columnspan=2, sticky="ew", padx=8)
-        ctk.CTkButton(card2, text="Chọn file…", command=self.choose_file, fg_color=C["surface_alt"],
-                      hover_color=C["hover"], text_color=C["text"], corner_radius=8,
-                      border_width=1, border_color=C["border"]).grid(row=1, column=3, padx=(0, 0))
+        self.entry_file = ctk.CTkEntry(card2, textvariable=self.var_file, fg_color=C["surface_alt"],
+                                       border_color=C["border"], text_color=C["text"], corner_radius=8)
+        self.entry_file.grid(row=1, column=1, columnspan=2, sticky="ew", padx=8)
+        self.btn_choose_file = ctk.CTkButton(
+            card2, text="Chọn file…", command=self.choose_file, fg_color=C["surface_alt"],
+            hover_color=C["hover"], text_color=C["text"], corner_radius=8,
+            border_width=1, border_color=C["border"])
+        self.btn_choose_file.grid(row=1, column=3, padx=(0, 0))
 
         ctk.CTkLabel(card2, text="Tên sheet", text_color=C["text"], fg_color="transparent").grid(
             row=2, column=0, sticky="w", pady=4)
         self.var_sheet = tk.StringVar(value=self.config["sheet_name"])
-        ctk.CTkEntry(card2, textvariable=self.var_sheet, fg_color=C["surface_alt"],
-                     border_color=C["border"], text_color=C["text"], corner_radius=8).grid(
-            row=2, column=1, columnspan=2, sticky="ew", padx=8)
+        self.entry_sheet = ctk.CTkEntry(card2, textvariable=self.var_sheet, fg_color=C["surface_alt"],
+                                        border_color=C["border"], text_color=C["text"], corner_radius=8)
+        self.entry_sheet.grid(row=2, column=1, columnspan=2, sticky="ew", padx=8)
         ctk.CTkLabel(card2, text="Để trống = sheet đang active", text_color=C["muted"], font=(FONT, 9),
                      fg_color="transparent").grid(row=2, column=3, sticky="w", padx=(10, 0))
 
@@ -340,9 +354,9 @@ class App:
             row=3, column=0, sticky="w", pady=4)
         self.var_start = tk.StringVar(value=self.config["start_cell"])
         self.var_start.trace_add("write", lambda *_: self._refresh_cell_hint())
-        ctk.CTkEntry(card2, textvariable=self.var_start, width=80, fg_color=C["surface_alt"],
-                     border_color=C["border"], text_color=C["text"], corner_radius=8).grid(
-            row=3, column=1, sticky="w", padx=8)
+        self.entry_start = ctk.CTkEntry(card2, textvariable=self.var_start, width=80, fg_color=C["surface_alt"],
+                                        border_color=C["border"], text_color=C["text"], corner_radius=8)
+        self.entry_start.grid(row=3, column=1, sticky="w", padx=8)
         self.lbl_cell_hint = ctk.CTkLabel(card2, text="", text_color=C["muted"], font=(FONT, 9),
                                           fg_color="transparent", anchor="w")
         self.lbl_cell_hint.grid(row=3, column=2, columnspan=2, sticky="w")
@@ -554,6 +568,7 @@ class App:
                 start = f"{anchor}+{offset}c"
                 end = f"{start}+{len(code)}c"
                 self.txt_log.tag_add(tag, start, end)
+                self._link_tags.append(tag)
                 self.txt_log.tag_config(tag, foreground=LINK_COLOR, underline=True)
                 self.txt_log.tag_raise(tag)
                 self.txt_log.tag_bind(tag, "<Button-1>", lambda event, c=code: self.reveal_code(c))
@@ -566,6 +581,13 @@ class App:
             apply()
         else:
             self.root.after(0, apply)
+
+    def _after_safe(self, callback):
+        """root.after từ luồng nền; bỏ qua nếu cửa sổ đã đóng."""
+        try:
+            self.root.after(0, callback)
+        except (tk.TclError, RuntimeError):
+            pass
 
     def notify(self, kind, title, message):
         """Hiện popup (showerror/showwarning/showinfo) an toàn từ bất kỳ luồng nào."""
@@ -590,6 +612,10 @@ class App:
         self.btn_settings.configure(state=tk.DISABLED if running else tk.NORMAL)
         self.btn_change_branch.configure(state=tk.DISABLED if running else tk.NORMAL)
         self.btn_show_chrome.configure(state=tk.DISABLED if running else tk.NORMAL)
+        # Mở Chrome Debug tắt mọi chromedriver: bấm giữa lúc chạy sẽ cắt kết nối của lần chạy
+        for widget in (self.btn_open_chrome, self.btn_status_chrome, self.btn_choose_file,
+                       self.entry_file, self.entry_sheet, self.entry_start, self.combo_branch):
+            widget.configure(state=tk.DISABLED if running else tk.NORMAL)
         self.btn_stop.configure(state=tk.NORMAL if running and can_stop else tk.DISABLED)
         if running:
             self._start_shimmer()
@@ -618,6 +644,9 @@ class App:
     def clear_log(self):
         self.txt_log.config(state=tk.NORMAL)
         self.txt_log.delete("1.0", tk.END)
+        if self._link_tags:
+            self.txt_log.tag_delete(*self._link_tags)  # thẻ bấm mã không tự mất khi xóa chữ
+            self._link_tags = []
         self.txt_log.config(state=tk.DISABLED)
 
     def copy_all_log(self):
@@ -700,6 +729,9 @@ class App:
     # Chrome
     # ------------------------------------------------------------------
     def open_chrome_debug(self):
+        if self.running:
+            self.log("Tool đang chạy, chờ xong rồi mới mở lại Chrome Debug.", "warn")
+            return
         chrome_path = app_config.find_chrome(self.config["chrome_path"])
         if not chrome_path:
             chrome_path = filedialog.askopenfilename(
@@ -744,92 +776,119 @@ class App:
     # Excel
     # ------------------------------------------------------------------
     def choose_file(self):
+        if self.running:
+            return
         file_path = filedialog.askopenfilename(
             title="Chọn File Excel", filetypes=[("Excel Files", "*.xlsx"), ("All Files", "*.*")])
         if not file_path:
             return
         self.load_file(file_path)
 
+    def _read_in_background(self, read, on_done):
+        """Đọc Excel ở luồng nền để cửa sổ không đứng với file lớn.
+
+        Khóa các nút trong lúc đọc. `read()` chạy ở luồng nền và trả dữ liệu thuần;
+        `on_done(result, error)` chạy lại trên luồng giao diện.
+        """
+        self._set_running(True, can_stop=False)
+
+        def worker():
+            try:
+                result, error = read(), None
+            except Exception as exc:
+                result, error = None, exc
+
+            def finish():
+                self._set_running(False)
+                on_done(result, error)
+            self._after_safe(finish)
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def load_file(self, file_path):
         """Đọc tiêu đề C2, tóm tắt dữ liệu và tự đổi cơ sở trên web cho khớp file."""
+        if self.running:
+            return
         self.var_file.set(file_path)
-
-        try:
-            sheet = excel_reader.open_sheet(file_path, self.var_sheet.get().strip())
-        except Exception:
-            # Sheet mặc định không tồn tại trong file này: dùng sheet đang active để vẫn hiện được thông tin
-            try:
-                sheet = excel_reader.open_sheet(file_path, "")
-            except Exception:
-                self.lbl_title.configure(text="[Lỗi đọc file Excel]")
-                self.root.title(version.window_title())
-                messagebox.showerror("Lỗi đọc Excel", "Không thể đọc thông tin từ file Excel đã chọn.")
-                return
-
-        c2_value = sheet["C2"].value
-        title = str(c2_value) if c2_value else "[Ô C2 trống]"
-        self.lbl_title.configure(text=title)
-        self.root.title(version.window_title(str(c2_value).strip() if c2_value else ""))
-        self._current_title = str(c2_value).strip() if c2_value else ""
-        self._update_branches(self._branches)
-        self._update_branch_hint()
-
+        sheet_name = self.var_sheet.get().strip()
         try:
             _, scan_column, _, scan_start_row = excel_reader.parse_start_cell(self.var_start.get())
         except ValueError:
             scan_column, scan_start_row = "B", 4
 
-        self.log("--- ĐÃ TẢI FILE ---", "ok")
-        self.log(f"File: {os.path.basename(file_path)}")
-        self.log(f"Sheet: {sheet.title}")
-        self.log(excel_reader.summarize_data_column(sheet, scan_column, scan_start_row))
-        self._save_config()
+        def done(info, error):
+            if error is not None:
+                self.lbl_title.configure(text="[Lỗi đọc file Excel]")
+                self.root.title(version.window_title())
+                messagebox.showerror("Lỗi đọc Excel", "Không thể đọc thông tin từ file Excel đã chọn.")
+                return
 
-        if c2_value:
-            self.auto_switch_branch(str(c2_value))
+            title = info["title"]
+            self.lbl_title.configure(text=title or "[Ô C2 trống]")
+            self.root.title(version.window_title(title))
+            self._current_title = title
+            self._update_branches(self._branches)
+            self._update_branch_hint()
 
-    def _load_items(self):
-        """Đọc Excel theo cấu hình trên giao diện.
+            self.log("--- ĐÃ TẢI FILE ---", "ok")
+            self.log(f"File: {os.path.basename(file_path)}")
+            self.log(f"Sheet: {info['sheet_title']}")
+            self.log(info["summary"])
+            self._save_config()
 
-        Trả về (items, start_cell, quantity_column, tiêu đề C2) hoặc None nếu lỗi.
+            if title:
+                self.auto_switch_branch(title)
+
+        self._read_in_background(
+            lambda: excel_reader.read_file_info(file_path, sheet_name, scan_column, scan_start_row), done)
+
+    def _load_items(self, on_loaded):
+        """Đọc Excel theo cấu hình trên giao diện (ở luồng nền).
+
+        Đọc xong thì gọi on_loaded(items, start_cell, quantity_column, tiêu đề C2) trên luồng
+        giao diện; lỗi thì báo bằng hộp thoại và không gọi.
         """
         try:
             start_cell, code_column, quantity_column, start_row = excel_reader.parse_start_cell(self.var_start.get())
         except ValueError as exc:
             messagebox.showerror("Lỗi", str(exc))
-            return None
+            return
 
         file_path = self.var_file.get().strip()
         if not file_path:
             messagebox.showerror("Lỗi", "Vui lòng chọn file Excel trước.")
-            return None
+            return
+        sheet_name = self.var_sheet.get().strip()
 
-        try:
-            sheet = excel_reader.open_sheet(file_path, self.var_sheet.get().strip())
-            items = excel_reader.collect_excel_data(sheet, code_column, quantity_column, start_row)
-            title = str(sheet["C2"].value or "").strip()
-        except ValueError as exc:
-            messagebox.showerror("Lỗi", str(exc))
-            return None
-        except Exception as exc:
-            messagebox.showerror("Lỗi đọc Excel", f"Có lỗi xảy ra khi đọc file:\n{exc}")
-            return None
+        def done(result, error):
+            if isinstance(error, ValueError):
+                messagebox.showerror("Lỗi", str(error))
+                return
+            if error is not None:
+                messagebox.showerror("Lỗi đọc Excel", f"Có lỗi xảy ra khi đọc file:\n{error}")
+                return
+            items, title = result
+            if not items:
+                messagebox.showwarning("Cảnh báo", f"Không tìm thấy dữ liệu nào bắt đầu từ ô {start_cell}.")
+                return
+            on_loaded(items, start_cell, quantity_column, title)
 
-        if not items:
-            messagebox.showwarning("Cảnh báo", f"Không tìm thấy dữ liệu nào bắt đầu từ ô {start_cell}.")
-            return None
-        return items, start_cell, quantity_column, title
+        self._read_in_background(
+            lambda: excel_reader.load_run_data(file_path, sheet_name, code_column, quantity_column, start_row),
+            done)
 
     def check_file(self):
-        loaded = self._load_items()
-        if not loaded:
+        if self.running:
             return
-        items, start_cell, quantity_column, _ = loaded
-        self.log(f"--- KIỂM TRA FILE (từ {start_cell}, số lượng ở cột {quantity_column}) ---", "info")
-        for level, text in excel_reader.describe_precheck(excel_reader.precheck(items)):
-            self.log(text, level)
-        self.log("Bước này chỉ đọc Excel, không thao tác gì trên KiotViet.")
-        self._save_config()
+
+        def loaded(items, start_cell, quantity_column, _title):
+            self.log(f"--- KIỂM TRA FILE (từ {start_cell}, số lượng ở cột {quantity_column}) ---", "info")
+            for level, text in excel_reader.describe_precheck(excel_reader.precheck(items)):
+                self.log(text, level)
+            self.log("Bước này chỉ đọc Excel, không thao tác gì trên KiotViet.")
+            self._save_config()
+
+        self._load_items(loaded)
 
     # ------------------------------------------------------------------
     # Chạy tự động
@@ -837,11 +896,11 @@ class App:
     def start_run(self):
         if self.running:
             return
-        loaded = self._load_items()
-        if not loaded:
-            return
-        items, start_cell, quantity_column, title = loaded
+        self._load_items(self._start_run_with)
 
+    def _start_run_with(self, items, start_cell, quantity_column, title):
+        if self.running:
+            return
         report = excel_reader.precheck(items)
         if report["duplicates"] or report["invalid"]:
             warnings = [text for level, text in excel_reader.describe_precheck(report) if level in ("warn", "error")]
@@ -873,6 +932,7 @@ class App:
 
     def _worker(self, items, start_cell, quantity_column, result_timeout, title):
         success = False
+        started = False  # hủy trước khi nhập hàng (không kết nối, cơ sở không khớp) thì không báo âm
         try:
             with self.session.exclusive() as driver:
                 if driver is None:
@@ -899,6 +959,7 @@ class App:
                 self.log(f"Đọc Excel từ {start_cell}; số lượng tại cột {quantity_column}.")
                 self.log(f"Bắt đầu chạy {len(items)} mã hàng...")
 
+                started = True
                 stats = automation.run_items(
                     driver, items, result_timeout, self.stop_event, self.log, self.update_progress)
 
@@ -915,13 +976,14 @@ class App:
                     self._fill_note(driver)
                     success = verified and not (stats.skipped or stats.error)
         finally:
-            self.root.after(0, lambda: self._set_running(False))
-            notifier.notify_done(
-                success,
-                sound=self.config.get("notify_sound", True),
-                flash=self.config.get("notify_flash", True),
-                hwnd=self.hwnd,
-            )
+            self._after_safe(lambda: self._set_running(False))
+            if started:
+                notifier.notify_done(
+                    success,
+                    sound=self.config.get("notify_sound", True),
+                    flash=self.config.get("notify_flash", True),
+                    hwnd=self.hwnd,
+                )
 
     # ------------------------------------------------------------------
     # Cơ sở làm việc
@@ -976,7 +1038,7 @@ class App:
             first_line = str(exc).split("\n")[0]
             self.log(f"Không đổi được cơ sở: {first_line or type(exc).__name__}", "error")
         finally:
-            self.root.after(0, lambda: self._set_running(False))
+            self._after_safe(lambda: self._set_running(False))
 
     def change_branch_clicked(self):
         """Đổi cơ sở trên web sang lựa chọn trong danh sách Cơ sở theo file."""
@@ -1018,7 +1080,7 @@ class App:
             first_line = str(exc).split("\n")[0]
             self.log(f"Không đổi được cơ sở: {first_line or type(exc).__name__}", "error")
         finally:
-            self.root.after(0, lambda: self._set_running(False))
+            self._after_safe(lambda: self._set_running(False))
 
     def _update_branches(self, branches):
         branches = [tuple(b) for b in branches]

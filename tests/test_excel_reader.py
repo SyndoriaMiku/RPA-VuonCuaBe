@@ -79,3 +79,35 @@ def test_open_sheet(tmp_path):
     assert er.open_sheet(str(path), "").title == "S1"
     with pytest.raises(ValueError):
         er.open_sheet(str(path), "Khong co")
+
+
+def save_book(tmp_path, title="CS08 - 22 Vũ Trọng Phụng"):
+    path = tmp_path / "data.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Cân Chỉnh Hàng Hóa"
+    ws["C2"] = title
+    ws["B4"], ws["D4"] = "A1", 2
+    ws["B6"], ws["D6"] = "B2", -1
+    wb.create_sheet("Khác")
+    wb.save(path)
+    return str(path)
+
+
+def test_read_file_info(tmp_path):
+    info = er.read_file_info(save_book(tmp_path), "Cân Chỉnh Hàng Hóa", "B", 4)
+    assert info["title"] == "CS08 - 22 Vũ Trọng Phụng"
+    assert info["sheet_title"] == "Cân Chỉnh Hàng Hóa"
+    assert "4, 6" in info["summary"]
+
+
+def test_read_file_info_falls_back_to_active_sheet(tmp_path):
+    info = er.read_file_info(save_book(tmp_path, title=None), "Không có", "B", 4)
+    assert info["title"] == "" and info["sheet_title"] == "Cân Chỉnh Hàng Hóa"
+
+
+def test_load_run_data(tmp_path):
+    items, title = er.load_run_data(save_book(tmp_path), "Cân Chỉnh Hàng Hóa", "B", "D", 4)
+    assert [i["code"] for i in items] == ["A1", "B2"] and title.startswith("CS08")
+    with pytest.raises(ValueError):
+        er.load_run_data(save_book(tmp_path), "Không có", "B", "D", 4)
