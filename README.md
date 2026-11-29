@@ -50,6 +50,7 @@ Tool đọc dữ liệu theo cấu trúc cố định:
 - Có thể đổi ô bắt đầu, ví dụ thành `B18`, để bỏ qua các dòng lỗi hoặc dòng trống phía trên. Khi đó Tool sẽ đọc mã hàng từ `B18` và số lượng từ `D18`.
 - Nếu chọn ô ở cột khác, cột số lượng luôn được tính cách cột mã hàng 2 cột; ví dụ mã hàng ở `C10` thì số lượng nằm tại `E10`.
 - Từ ô bắt đầu, Tool quét đến cuối sheet và chỉ xử lý những dòng có mã hàng. Mọi ô trống xen giữa được tự động bỏ qua và không làm Tool dừng lại.
+- Dấu `'` ở đầu hoặc cuối mã hàng được tự động bỏ khi đọc (dấu tiền tố văn bản của Excel hoặc dấu dính khi nhập), để mã được gõ đúng vào ô tìm kiếm KiotViet. Dấu `'` nằm giữa mã được giữ nguyên.
 - Sheet mặc định là `Cân Chỉnh Hàng Hóa`. Có thể nhập tên sheet khác hoặc để trống để dùng sheet đang active trong workbook.
 
 ## Cách sử dụng

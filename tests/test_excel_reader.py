@@ -45,6 +45,32 @@ def test_collect_excel_data_skips_blank_rows_and_flags_bad_quantity():
     ]
 
 
+def test_collect_excel_data_strips_apostrophes_around_codes():
+    ws = Workbook().active
+    ws["B4"], ws["D4"] = "'7350107133709", 1
+    ws["B5"], ws["D5"] = "7350107133709'", 1
+    ws["B6"], ws["D6"] = "'7350107133709'", 1
+    ws["B7"], ws["D7"] = "''7350107133709", 1
+    ws["B8"], ws["D8"] = "' 7350107133709 '", 1
+
+    assert [i["code"] for i in er.collect_excel_data(ws, "B", "D", 4)] == ["7350107133709"] * 5
+
+
+def test_collect_excel_data_keeps_apostrophe_inside_code():
+    ws = Workbook().active
+    ws["B4"], ws["D4"] = "73'50", 1
+
+    assert er.collect_excel_data(ws, "B", "D", 4)[0]["code"] == "73'50"
+
+
+def test_collect_excel_data_skips_cells_that_are_only_apostrophes():
+    ws = Workbook().active
+    ws["B4"], ws["D4"] = "'", 1
+    ws["B5"], ws["D5"] = "'", 1
+
+    assert er.collect_excel_data(ws, "B", "D", 4) == []
+
+
 def test_summarize_data_column():
     text = er.summarize_data_column(make_sheet(), "B", 4)
     assert "4, 6-8" in text and "Tổng số mã hàng: 4" in text

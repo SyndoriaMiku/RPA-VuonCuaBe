@@ -84,12 +84,14 @@ def collect_excel_data(sheet, code_column, quantity_column, start_row):
     for current_row in range(start_row, sheet.max_row + 1):
         code = sheet[f"{code_column}{current_row}"].value
 
-        # Chỉ xử lý ô mã hàng có dữ liệu, tự bỏ qua mọi dòng trống xen giữa
-        if code is None or not str(code).strip():
+        # Bỏ dấu ' ở đầu/cuối (dấu tiền tố văn bản của Excel hoặc dấu dính khi nhập),
+        # giữ nguyên dấu ' nằm giữa mã. Chỉ xử lý ô có dữ liệu, bỏ qua dòng trống xen giữa.
+        code = str(code).strip().strip("'").strip() if code is not None else ""
+        if not code:
             continue
 
         data_list.append({
-            "code": str(code).strip(),
+            "code": code,
             "qty": to_quantity(sheet[f"{quantity_column}{current_row}"].value),
             "row": current_row,
         })
